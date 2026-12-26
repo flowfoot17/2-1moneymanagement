@@ -6,6 +6,7 @@ from typing import NoReturn
 
 from budget_app.decorators import handle_errors, log_execution, measure_time, print_error
 from budget_app.errors import AppError
+from budget_app.storage import ensure_data_files
 
 
 class KoreanArgumentParser(argparse.ArgumentParser):
@@ -113,6 +114,7 @@ def build_parser() -> argparse.ArgumentParser:
 @measure_time
 def run_command(args: argparse.Namespace) -> int:
     """명령을 실행한다. 다음 단계부터 여기에 명령별 처리를 연결한다."""
+    ensure_data_files(args.datadir)
     raise AppError(f"'{args.command}' 명령은 아직 구현 전입니다.", "다음 단계에서 추가합니다.")
 
 
