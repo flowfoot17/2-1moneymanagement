@@ -4,13 +4,16 @@ import sys
 from pathlib import Path
 from typing import NoReturn
 
+from budget_app.decorators import handle_errors, log_execution, measure_time, print_error
+from budget_app.errors import AppError
+
 
 class KoreanArgumentParser(argparse.ArgumentParser):
     """사용법 오류를 [오류]/[힌트] 형식으로 출력하는 파서."""
 
     def error(self, message: str) -> NoReturn:
-        print(f"[오류] 명령어 사용법이 올바르지 않습니다: {message}", file=sys.stderr)
-        print(f"[힌트] {self.prog} --help 로 사용법을 확인하세요.", file=sys.stderr)
+        print_error(f"명령어 사용법이 올바르지 않습니다: {message}",
+                    f"{self.prog} --help 로 사용법을 확인하세요.")
         sys.exit(2)
 
 
@@ -105,6 +108,14 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+@handle_errors
+@log_execution
+@measure_time
+def run_command(args: argparse.Namespace) -> int:
+    """명령을 실행한다. 다음 단계부터 여기에 명령별 처리를 연결한다."""
+    raise AppError(f"'{args.command}' 명령은 아직 구현 전입니다.", "다음 단계에서 추가합니다.")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -115,5 +126,4 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 0
 
-    print(f"[안내] '{args.command}' 명령은 아직 구현 전입니다. (datadir={args.datadir})")
-    return 1
+    return run_command(args)
