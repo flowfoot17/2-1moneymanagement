@@ -6,7 +6,7 @@ from itertools import chain
 from pathlib import Path
 
 from budget_app.errors import AppError
-from budget_app.models import Transaction
+from budget_app.models import Budget, Transaction
 from budget_app.storage import atomic_write_jsonl, iter_jsonl
 
 
@@ -85,3 +85,20 @@ class RecurringStore:
 
     def uses_category(self, name: str) -> bool:
         return any(r["category"] == name for r in iter_jsonl(self.path))
+
+
+class BudgetStore:
+    def __init__(self, datadir: Path) -> None:
+        self.path = datadir / "budgets.jsonl"
+
+    def iter_all(self) -> Iterator[Budget]:
+        for record in iter_jsonl(self.path):
+            yield Budget(**record)
+
+    def find(self, month: str) -> Budget | None:
+        return next((b for b in self.iter_all() if b.month == month), None)
+
+    def save(self, budget: Budget) -> None:
+        """같은 달의 예산이 있으면 덮어쓴다."""
+        others = (r for r in iter_jsonl(self.path) if r["month"] != budget.month)
+        atomic_write_jsonl(self.path, chain(others, [asdict(budget)]))

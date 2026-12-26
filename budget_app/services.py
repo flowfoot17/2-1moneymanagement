@@ -6,9 +6,9 @@ from pathlib import Path
 from typing import Any
 
 from budget_app.errors import AppError
-from budget_app.models import Transaction, TransactionType
-from budget_app.repositories import (CategoryStore, RecurringStore, TransactionRepository,
-                                     newest_key)
+from budget_app.models import Budget, Transaction, TransactionType
+from budget_app.repositories import (BudgetStore, CategoryStore, RecurringStore,
+                                     TransactionRepository, newest_key)
 from budget_app.storage import take_next_id
 from budget_app.validators import validate_category_name
 
@@ -119,3 +119,55 @@ class TransactionService:
 
     def delete(self, target_id: str) -> None:
         self.transactions.change(target_id, lambda t: None)
+
+
+@dataclass
+class MonthlySummary:
+    month: str
+    count: int
+    income: int
+    expense: int
+    top: list[tuple[str, int]]
+    budget: int | None
+
+    @property
+    def balance(self) -> int:
+        return self.income - self.expense
+
+    @property
+    def usage_rate(self) -> float | None:
+        if self.budget is None:
+            return None
+        return self.expense / self.budget * 100
+
+
+class BudgetService:
+    def __init__(self, datadir: Path) -> None:
+        self.budgets = BudgetStore(datadir)
+        self.transactions = TransactionRepository(datadir)
+
+    def set_budget(self, month: str, amount: int) -> None:
+        self.budgets.save(Budget(month=month, amount=amount))
+
+    def list_budgets(self, month: str | None) -> list[Budget]:
+        found = (b for b in self.budgets.iter_all() if month is None or b.month == month)
+        return sorted(found, key=lambda b: b.month)
+
+    def summarize(self, month: str, top: int) -> MonthlySummary:
+        if top <= 0:
+            raise AppError("--top은 1 이상이어야 합니다.", "예: --top 3")
+        count = income = expense = 0
+        by_category: dict[str, int] = {}
+        for t in self.transactions.iter_all():  # 한 줄씩 읽으며 합계만 누적한다.
+            if not t.date.startswith(month + "-"):
+                continue
+            count += 1
+            if t.type == "income":
+                income += t.amount
+            else:
+                expense += t.amount
+                by_category[t.category] = by_category.get(t.category, 0) + t.amount
+        ranked = sorted(by_category.items(), key=lambda item: (-item[1], item[0]))
+        budget = self.budgets.find(month)
+        return MonthlySummary(month, count, income, expense, ranked[:top],
+                              None if budget is None else budget.amount)

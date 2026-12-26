@@ -8,9 +8,11 @@ from typing import NoReturn, TypeVar
 from budget_app.decorators import handle_errors, log_execution, measure_time, print_error
 from budget_app.errors import AppError
 from budget_app.models import Transaction
-from budget_app.services import CategoryService, SearchFilter, TransactionService
+from budget_app.services import (BudgetService, CategoryService, SearchFilter,
+                                 TransactionService)
 from budget_app.storage import ensure_data_files
-from budget_app.validators import parse_tags, validate_amount, validate_date, validate_type
+from budget_app.validators import (parse_tags, validate_amount, validate_date,
+                                   validate_month, validate_type)
 
 T = TypeVar("T")
 
@@ -214,6 +216,41 @@ def run_delete(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_budget(args: argparse.Namespace) -> int:
+    service = BudgetService(args.datadir)
+    month = None if args.month is None else validate_month(args.month)
+    if args.action == "set":
+        amount = validate_amount(str(args.amount))
+        service.set_budget(month, amount)
+        print(f"[저장 완료] {month} 예산 {amount}원")
+        return 0
+    budgets = service.list_budgets(month)
+    if not budgets:
+        print("데이터 없음")
+    for budget in budgets:
+        print(f"{budget.month} 예산 {budget.amount}원")
+    return 0
+
+
+def run_summary(args: argparse.Namespace) -> int:
+    summary = BudgetService(args.datadir).summarize(validate_month(args.month), args.top)
+    if summary.count == 0:
+        print("데이터 없음")
+    else:
+        print(f"총 수입: {summary.income}원")
+        print(f"총 지출: {summary.expense}원")
+        print(f"잔액: {summary.balance}원")
+    if summary.budget is not None:
+        print(f"예산: {summary.budget}원 (사용률 {summary.usage_rate:.1f}%)")
+        if summary.expense > summary.budget:
+            print(f"[경고] 예산을 {summary.expense - summary.budget}원 초과했습니다.")
+    if summary.top:
+        print(f"지출 TOP {args.top}")
+        for rank, (category, amount) in enumerate(summary.top, start=1):
+            print(f"{rank}) {category} {amount}원")
+    return 0
+
+
 @handle_errors
 @log_execution
 @measure_time
@@ -232,6 +269,10 @@ def run_command(args: argparse.Namespace) -> int:
         return run_update(args)
     if args.command == "delete":
         return run_delete(args)
+    if args.command == "budget":
+        return run_budget(args)
+    if args.command == "summary":
+        return run_summary(args)
     raise AppError(f"'{args.command}' 명령은 아직 구현 전입니다.", "다음 단계에서 추가합니다.")
 
 
