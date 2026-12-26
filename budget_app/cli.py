@@ -185,6 +185,35 @@ def run_search(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_update(args: argparse.Namespace) -> int:
+    service = TransactionService(args.datadir)
+    changes: dict[str, object] = {}
+    if args.date is not None:
+        changes["date"] = validate_date(args.date)
+    if args.type is not None:
+        changes["type"] = validate_type(args.type)
+    if args.category is not None:
+        changes["category"] = service.check_category(args.category)
+    if args.amount is not None:
+        changes["amount"] = validate_amount(str(args.amount))
+    if args.memo is not None:
+        changes["memo"] = args.memo.strip()
+    if args.tags is not None:
+        changes["tags"] = parse_tags(args.tags)
+    if not changes:
+        print_error("수정할 항목이 없습니다.", "예: update --id TX-000001 --amount 18000")
+        return 2
+    service.update(args.id, changes)
+    print(f"[수정 완료] id={args.id}")
+    return 0
+
+
+def run_delete(args: argparse.Namespace) -> int:
+    TransactionService(args.datadir).delete(args.id)
+    print(f"[삭제 완료] id={args.id}")
+    return 0
+
+
 @handle_errors
 @log_execution
 @measure_time
@@ -199,6 +228,10 @@ def run_command(args: argparse.Namespace) -> int:
         return run_list(args)
     if args.command == "search":
         return run_search(args)
+    if args.command == "update":
+        return run_update(args)
+    if args.command == "delete":
+        return run_delete(args)
     raise AppError(f"'{args.command}' 명령은 아직 구현 전입니다.", "다음 단계에서 추가합니다.")
 
 

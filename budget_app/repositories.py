@@ -1,6 +1,6 @@
 """파일별 읽기/쓰기를 담당하는 저장소. 업무 규칙은 판단하지 않는다."""
 import heapq
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import asdict
 from itertools import chain
 from pathlib import Path
@@ -46,6 +46,26 @@ class TransactionRepository:
             except TypeError:
                 raise AppError("거래 데이터의 항목이 올바르지 않습니다.",
                                f"{self.path} 파일을 확인하세요.") from None
+
+    def change(self, target_id: str,
+               apply: Callable[[Transaction], Transaction | None]) -> None:
+        """target_id 거래를 apply의 결과로 바꾼다. 결과가 None이면 삭제한다."""
+
+        def records() -> Iterator[dict]:
+            found = False
+            for transaction in self.iter_all():
+                if transaction.id == target_id:
+                    found = True
+                    changed = apply(transaction)
+                    if changed is None:
+                        continue
+                    transaction = changed
+                yield asdict(transaction)
+            if not found:  # 여기서 오류가 나면 임시 파일만 지워지고 원본은 그대로다.
+                raise AppError(f"없는 데이터입니다: {target_id}",
+                               "list 또는 search로 id를 확인하세요.")
+
+        atomic_write_jsonl(self.path, records())
 
     def latest(self, limit: int) -> list[Transaction]:
         """전체를 올리지 않고 최신 limit건만 메모리에 유지한다."""

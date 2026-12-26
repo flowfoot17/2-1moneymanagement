@@ -1,8 +1,9 @@
 """업무 규칙을 담당한다. input()과 print()는 쓰지 않는다."""
 import heapq
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 from budget_app.errors import AppError
 from budget_app.models import Transaction, TransactionType
@@ -111,3 +112,10 @@ class TransactionService:
 
         found = heapq.nlargest(limit, matched(), key=newest_key)
         return found, total
+
+    def update(self, target_id: str, changes: dict[str, Any]) -> None:
+        """검증을 마친 값만 받아 지정한 필드를 바꾼다."""
+        self.transactions.change(target_id, lambda t: replace(t, **changes))
+
+    def delete(self, target_id: str) -> None:
+        self.transactions.change(target_id, lambda t: None)
