@@ -1,6 +1,6 @@
 """파일별 읽기/쓰기를 담당하는 저장소. 업무 규칙은 판단하지 않는다."""
 import heapq
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import asdict
 from itertools import chain
 from pathlib import Path
@@ -46,6 +46,11 @@ class TransactionRepository:
             except TypeError:
                 raise AppError("거래 데이터의 항목이 올바르지 않습니다.",
                                f"{self.path} 파일을 확인하세요.") from None
+
+    def add_many(self, transactions: Iterable[Transaction]) -> None:
+        """기존 내용 뒤에 새 거래들을 붙여 한 번에 교체한다."""
+        records = chain(iter_jsonl(self.path), (asdict(t) for t in transactions))
+        atomic_write_jsonl(self.path, records)
 
     def change(self, target_id: str,
                apply: Callable[[Transaction], Transaction | None]) -> None:

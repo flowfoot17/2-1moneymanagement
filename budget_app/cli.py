@@ -5,6 +5,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn, TypeVar
 
+from budget_app.csv_io import CsvService
 from budget_app.decorators import handle_errors, log_execution, measure_time, print_error
 from budget_app.errors import AppError
 from budget_app.models import Transaction
@@ -251,6 +252,34 @@ def run_summary(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_import(args: argparse.Namespace) -> int:
+    result = CsvService(args.datadir).import_file(args.source)
+    for reason in result.skipped:
+        print(f"[건너뜀] {reason}")
+    print(f"[완료] imported={result.imported}, skipped={len(result.skipped)}")
+    return 0
+
+
+def run_export(args: argparse.Namespace) -> int:
+    has_range = args.date_from is not None or args.date_to is not None
+    if args.month is not None and not has_range:
+        month = validate_month(args.month)
+        # 문자열 비교이므로 -31은 그 달의 모든 날짜를 포함한다.
+        condition = SearchFilter(date_from=f"{month}-01", date_to=f"{month}-31")
+    elif args.month is None and args.date_from is not None and args.date_to is not None:
+        condition = SearchFilter(date_from=validate_date(args.date_from),
+                                 date_to=validate_date(args.date_to))
+        if condition.date_from > condition.date_to:
+            raise AppError("시작일이 종료일보다 늦습니다.", "--from과 --to의 순서를 확인하세요.")
+    else:
+        print_error("내보낼 기간을 지정하세요.",
+                    "--month 2024-01 또는 --from 2024-01-01 --to 2024-01-31 중 하나만 사용")
+        return 2
+    count = CsvService(args.datadir).export(args.out, condition)
+    print(f"[완료] {args.out} ({count} records)")
+    return 0
+
+
 @handle_errors
 @log_execution
 @measure_time
@@ -273,6 +302,10 @@ def run_command(args: argparse.Namespace) -> int:
         return run_budget(args)
     if args.command == "summary":
         return run_summary(args)
+    if args.command == "import":
+        return run_import(args)
+    if args.command == "export":
+        return run_export(args)
     raise AppError(f"'{args.command}' 명령은 아직 구현 전입니다.", "다음 단계에서 추가합니다.")
 
 
