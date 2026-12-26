@@ -8,7 +8,7 @@ from typing import NoReturn, TypeVar
 from budget_app.decorators import handle_errors, log_execution, measure_time, print_error
 from budget_app.errors import AppError
 from budget_app.models import Transaction
-from budget_app.services import CategoryService, TransactionService
+from budget_app.services import CategoryService, SearchFilter, TransactionService
 from budget_app.storage import ensure_data_files
 from budget_app.validators import parse_tags, validate_amount, validate_date, validate_type
 
@@ -165,6 +165,26 @@ def run_list(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_search(args: argparse.Namespace) -> int:
+    condition = SearchFilter(
+        date_from=None if args.date_from is None else validate_date(args.date_from),
+        date_to=None if args.date_to is None else validate_date(args.date_to),
+        category=None if args.category is None else args.category.strip().lower(),
+        type=args.type,
+        q=args.q,
+        tag=None if args.tag is None else args.tag.strip(),
+    )
+    found, total = TransactionService(args.datadir).search(condition, args.limit)
+    if not found:
+        print("데이터 없음")
+        return 0
+    for transaction in found:
+        print(format_transaction(transaction))
+    if total > len(found):
+        print(f"[안내] 전체 {total}건 중 {len(found)}건 표시 (--limit으로 조정)")
+    return 0
+
+
 @handle_errors
 @log_execution
 @measure_time
@@ -177,6 +197,8 @@ def run_command(args: argparse.Namespace) -> int:
         return run_add(args)
     if args.command == "list":
         return run_list(args)
+    if args.command == "search":
+        return run_search(args)
     raise AppError(f"'{args.command}' 명령은 아직 구현 전입니다.", "다음 단계에서 추가합니다.")
 
 

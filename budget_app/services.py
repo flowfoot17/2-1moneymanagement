@@ -1,10 +1,13 @@
 """업무 규칙을 담당한다. input()과 print()는 쓰지 않는다."""
+import heapq
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 from budget_app.errors import AppError
 from budget_app.models import Transaction, TransactionType
-from budget_app.repositories import CategoryStore, RecurringStore, TransactionRepository
+from budget_app.repositories import (CategoryStore, RecurringStore, TransactionRepository,
+                                     newest_key)
 from budget_app.storage import take_next_id
 from budget_app.validators import validate_category_name
 
@@ -40,6 +43,29 @@ class CategoryService:
         return name
 
 
+@dataclass
+class SearchFilter:
+    """검색 조건. 값이 없는 조건은 확인하지 않는다."""
+
+    date_from: str | None = None
+    date_to: str | None = None
+    category: str | None = None
+    type: str | None = None
+    q: str | None = None
+    tag: str | None = None
+
+    def matches(self, t: Transaction) -> bool:
+        """지정한 조건을 모두 만족해야 True (AND)."""
+        return (
+            (self.date_from is None or t.date >= self.date_from)
+            and (self.date_to is None or t.date <= self.date_to)
+            and (self.category is None or t.category == self.category)
+            and (self.type is None or t.type == self.type)
+            and (self.q is None or self.q.casefold() in t.memo.casefold())
+            and (self.tag is None or self.tag in t.tags)
+        )
+
+
 class TransactionService:
     def __init__(self, datadir: Path) -> None:
         self.datadir = datadir
@@ -67,3 +93,21 @@ class TransactionService:
         if limit <= 0:
             raise AppError("--limit은 1 이상이어야 합니다.", "예: --limit 10")
         return self.transactions.latest(limit)
+
+    def search(self, condition: SearchFilter, limit: int) -> tuple[list[Transaction], int]:
+        """(최신순 limit건, 조건에 맞는 전체 건수)를 돌려준다."""
+        if limit <= 0:
+            raise AppError("--limit은 1 이상이어야 합니다.", "예: --limit 10")
+        if condition.date_from and condition.date_to and condition.date_from > condition.date_to:
+            raise AppError("시작일이 종료일보다 늦습니다.", "--from과 --to의 순서를 확인하세요.")
+        total = 0
+
+        def matched() -> Iterator[Transaction]:
+            nonlocal total
+            for transaction in self.transactions.iter_all():
+                if condition.matches(transaction):
+                    total += 1
+                    yield transaction
+
+        found = heapq.nlargest(limit, matched(), key=newest_key)
+        return found, total
