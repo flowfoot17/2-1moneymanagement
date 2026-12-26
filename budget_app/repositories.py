@@ -6,7 +6,7 @@ from itertools import chain
 from pathlib import Path
 
 from budget_app.errors import AppError
-from budget_app.models import Budget, Transaction
+from budget_app.models import Budget, RecurringRule, Transaction
 from budget_app.storage import atomic_write_jsonl, iter_jsonl
 
 
@@ -87,6 +87,17 @@ class TransactionRepository:
 class RecurringStore:
     def __init__(self, datadir: Path) -> None:
         self.path = datadir / "recurring.jsonl"
+
+    def iter_all(self) -> Iterator[RecurringRule]:
+        for record in iter_jsonl(self.path):
+            yield RecurringRule(**record)
+
+    def add(self, rule: RecurringRule) -> None:
+        atomic_write_jsonl(self.path, chain(iter_jsonl(self.path), [asdict(rule)]))
+
+    def remove(self, rule_id: str) -> None:
+        records = (r for r in iter_jsonl(self.path) if r["id"] != rule_id)
+        atomic_write_jsonl(self.path, records)
 
     def uses_category(self, name: str) -> bool:
         return any(r["category"] == name for r in iter_jsonl(self.path))

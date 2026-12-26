@@ -5,15 +5,17 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn, TypeVar
 
+from budget_app.backup import create_backup
 from budget_app.csv_io import CsvService
 from budget_app.decorators import handle_errors, log_execution, measure_time, print_error
 from budget_app.errors import AppError
-from budget_app.models import Transaction
+from budget_app.formatter import format_table
+from budget_app.recurring import RecurringService
 from budget_app.services import (BudgetService, CategoryService, SearchFilter,
                                  TransactionService)
 from budget_app.storage import ensure_data_files
 from budget_app.validators import (parse_tags, validate_amount, validate_date,
-                                   validate_month, validate_type)
+                                   validate_day, validate_month, validate_type)
 
 T = TypeVar("T")
 
@@ -141,11 +143,6 @@ def ask(prompt: str, parse: Callable[[str], T]) -> T:
             print_error(e.message, e.hint)
 
 
-def format_transaction(t: Transaction) -> str:
-    return " | ".join([t.id, t.date, t.type, t.category, str(t.amount),
-                       t.memo, ",".join(t.tags)])
-
-
 def run_add(args: argparse.Namespace) -> int:
     service = TransactionService(args.datadir)
     date = ask("날짜(YYYY-MM-DD): ", validate_date)
@@ -163,8 +160,8 @@ def run_list(args: argparse.Namespace) -> int:
     transactions = TransactionService(args.datadir).list_latest(args.limit)
     if not transactions:
         print("데이터 없음")
-    for transaction in transactions:
-        print(format_transaction(transaction))
+    else:
+        print(format_table(transactions))
     return 0
 
 
@@ -181,8 +178,7 @@ def run_search(args: argparse.Namespace) -> int:
     if not found:
         print("데이터 없음")
         return 0
-    for transaction in found:
-        print(format_transaction(transaction))
+    print(format_table(found))
     if total > len(found):
         print(f"[안내] 전체 {total}건 중 {len(found)}건 표시 (--limit으로 조정)")
     return 0
@@ -280,33 +276,62 @@ def run_export(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_backup(args: argparse.Namespace) -> int:
+    print(f"[완료] {create_backup(args.datadir)}")
+    return 0
+
+
+def run_recurring(args: argparse.Namespace) -> int:
+    service = RecurringService(args.datadir)
+    if args.action == "add":
+        checker = TransactionService(args.datadir)
+        day = ask("매월 며칠(1-31): ", validate_day)
+        type_ = ask("타입(income/expense): ", validate_type)
+        category = ask("카테고리: ", checker.check_category)
+        amount = ask("금액(양수): ", validate_amount)
+        memo = input("메모(선택): ").strip()
+        tags = parse_tags(input("태그(쉼표로 구분, 없으면 엔터): "))
+        rule = service.add(day, type_, category, amount, memo, tags)
+        print(f"[저장 완료] id={rule.id}")
+    elif args.action == "list":
+        count = 0
+        for r in service.list_rules():
+            count += 1
+            print(f"{r.id} | 매월 {r.day}일 | {r.type} | {r.category} | {r.amount} | {r.memo}")
+        if count == 0:
+            print("데이터 없음")
+    elif args.action == "remove":
+        service.remove(args.id)
+        print(f"[삭제 완료] id={args.id}")
+    else:
+        generated, skipped = service.generate(validate_month(args.month))
+        print(f"[완료] generated={generated}, skipped={skipped}")
+    return 0
+
+
+HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
+    "add": run_add,
+    "list": run_list,
+    "search": run_search,
+    "summary": run_summary,
+    "budget": run_budget,
+    "category": run_category,
+    "update": run_update,
+    "delete": run_delete,
+    "import": run_import,
+    "export": run_export,
+    "backup": run_backup,
+    "recurring": run_recurring,
+}
+
+
 @handle_errors
 @log_execution
 @measure_time
 def run_command(args: argparse.Namespace) -> int:
-    """명령을 실행한다. 다음 단계부터 여기에 명령별 처리를 연결한다."""
+    """저장 파일을 준비하고 명령에 맞는 함수를 실행한다."""
     ensure_data_files(args.datadir)
-    if args.command == "category":
-        return run_category(args)
-    if args.command == "add":
-        return run_add(args)
-    if args.command == "list":
-        return run_list(args)
-    if args.command == "search":
-        return run_search(args)
-    if args.command == "update":
-        return run_update(args)
-    if args.command == "delete":
-        return run_delete(args)
-    if args.command == "budget":
-        return run_budget(args)
-    if args.command == "summary":
-        return run_summary(args)
-    if args.command == "import":
-        return run_import(args)
-    if args.command == "export":
-        return run_export(args)
-    raise AppError(f"'{args.command}' 명령은 아직 구현 전입니다.", "다음 단계에서 추가합니다.")
+    return HANDLERS[args.command](args)
 
 
 def main(argv: list[str] | None = None) -> int:

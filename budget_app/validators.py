@@ -26,6 +26,13 @@ def validate_month(text: str) -> str:
     return value
 
 
+def validate_day(text: str) -> int:
+    value = text.strip()
+    if not re.fullmatch(r"[0-9]{1,2}", value) or not 1 <= int(value) <= 31:
+        raise AppError("날짜(일)는 1~31 사이의 정수여야 합니다.", "예: 25")
+    return int(value)
+
+
 def validate_amount(text: str) -> int:
     value = text.strip()
     if not re.fullmatch(r"[0-9]+", value) or int(value) <= 0:
