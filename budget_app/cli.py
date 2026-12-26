@@ -6,6 +6,7 @@ from typing import NoReturn
 
 from budget_app.decorators import handle_errors, log_execution, measure_time, print_error
 from budget_app.errors import AppError
+from budget_app.services import CategoryService
 from budget_app.storage import ensure_data_files
 
 
@@ -109,12 +110,28 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def run_category(args: argparse.Namespace) -> int:
+    service = CategoryService(args.datadir)
+    if args.action == "list":
+        for name in service.list_names():
+            print(f"- {name}")
+    elif args.action == "add":
+        name = service.add(input("카테고리명: "))
+        print(f"[저장 완료] category={name}")
+    else:
+        name = service.remove(input("삭제할 카테고리명: "))
+        print(f"[삭제 완료] category={name}")
+    return 0
+
+
 @handle_errors
 @log_execution
 @measure_time
 def run_command(args: argparse.Namespace) -> int:
     """명령을 실행한다. 다음 단계부터 여기에 명령별 처리를 연결한다."""
     ensure_data_files(args.datadir)
+    if args.command == "category":
+        return run_category(args)
     raise AppError(f"'{args.command}' 명령은 아직 구현 전입니다.", "다음 단계에서 추가합니다.")
 
 
