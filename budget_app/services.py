@@ -3,7 +3,9 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from budget_app.errors import AppError
+from budget_app.models import Transaction, TransactionType
 from budget_app.repositories import CategoryStore, RecurringStore, TransactionRepository
+from budget_app.storage import take_next_id
 from budget_app.validators import validate_category_name
 
 
@@ -36,3 +38,32 @@ class CategoryService:
                            "해당 반복 규칙을 삭제한 뒤 다시 시도하세요.")
         self.categories.remove(name)
         return name
+
+
+class TransactionService:
+    def __init__(self, datadir: Path) -> None:
+        self.datadir = datadir
+        self.categories = CategoryStore(datadir)
+        self.transactions = TransactionRepository(datadir)
+
+    def check_category(self, text: str) -> str:
+        name = validate_category_name(text)
+        if not self.categories.exists(name):
+            registered = ", ".join(self.categories.iter_names())
+            raise AppError(f"등록되지 않은 카테고리입니다: {name}",
+                           f"등록된 카테고리: {registered} (새로 만들기: category add)")
+        return name
+
+    def add(self, date: str, type_: TransactionType, category: str, amount: int,
+            memo: str, tags: list[str]) -> Transaction:
+        """검증을 마친 값을 받아 id를 발급하고 저장한다."""
+        transaction = Transaction(
+            id=take_next_id(self.datadir, "next_tx", "TX"), type=type_, date=date,
+            amount=amount, category=category, memo=memo, tags=tags)
+        self.transactions.add(transaction)
+        return transaction
+
+    def list_latest(self, limit: int) -> list[Transaction]:
+        if limit <= 0:
+            raise AppError("--limit은 1 이상이어야 합니다.", "예: --limit 10")
+        return self.transactions.latest(limit)

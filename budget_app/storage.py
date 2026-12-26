@@ -78,3 +78,17 @@ def ensure_data_files(datadir: Path) -> None:
         numbers = {"next_tx": max_id_number(datadir / "transactions.jsonl") + 1,
                    "next_rc": max_id_number(datadir / "recurring.jsonl") + 1}
         atomic_write_text(meta, [json.dumps(numbers)])
+
+
+def take_next_id(datadir: Path, key: str, prefix: str) -> str:
+    """meta.json의 번호를 하나 사용해 id를 만든다. 번호를 먼저 저장해 재사용을 막는다."""
+    meta = datadir / "meta.json"
+    try:
+        numbers = json.loads(meta.read_text(encoding="utf-8-sig"))
+        number = int(numbers[key])
+    except (ValueError, KeyError, TypeError):
+        raise AppError("meta.json 파일이 손상되었습니다.",
+                       f"{meta} 파일을 삭제하면 다음 실행에서 다시 만듭니다.") from None
+    numbers[key] = number + 1
+    atomic_write_text(meta, [json.dumps(numbers)])
+    return f"{prefix}-{number:06d}"

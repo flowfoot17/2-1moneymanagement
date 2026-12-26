@@ -1,13 +1,18 @@
 """명령어와 옵션을 정의하고 해석한다."""
 import argparse
 import sys
+from collections.abc import Callable
 from pathlib import Path
-from typing import NoReturn
+from typing import NoReturn, TypeVar
 
 from budget_app.decorators import handle_errors, log_execution, measure_time, print_error
 from budget_app.errors import AppError
-from budget_app.services import CategoryService
+from budget_app.models import Transaction
+from budget_app.services import CategoryService, TransactionService
 from budget_app.storage import ensure_data_files
+from budget_app.validators import parse_tags, validate_amount, validate_date, validate_type
+
+T = TypeVar("T")
 
 
 class KoreanArgumentParser(argparse.ArgumentParser):
@@ -124,6 +129,42 @@ def run_category(args: argparse.Namespace) -> int:
     return 0
 
 
+def ask(prompt: str, parse: Callable[[str], T]) -> T:
+    """올바른 값이 입력될 때까지 해당 항목만 다시 묻는다."""
+    while True:
+        try:
+            return parse(input(prompt))
+        except AppError as e:
+            print_error(e.message, e.hint)
+
+
+def format_transaction(t: Transaction) -> str:
+    return " | ".join([t.id, t.date, t.type, t.category, str(t.amount),
+                       t.memo, ",".join(t.tags)])
+
+
+def run_add(args: argparse.Namespace) -> int:
+    service = TransactionService(args.datadir)
+    date = ask("날짜(YYYY-MM-DD): ", validate_date)
+    type_ = ask("타입(income/expense): ", validate_type)
+    category = ask("카테고리: ", service.check_category)
+    amount = ask("금액(양수): ", validate_amount)
+    memo = input("메모(선택): ").strip()
+    tags = parse_tags(input("태그(쉼표로 구분, 없으면 엔터): "))
+    transaction = service.add(date, type_, category, amount, memo, tags)
+    print(f"[저장 완료] id={transaction.id}")
+    return 0
+
+
+def run_list(args: argparse.Namespace) -> int:
+    transactions = TransactionService(args.datadir).list_latest(args.limit)
+    if not transactions:
+        print("데이터 없음")
+    for transaction in transactions:
+        print(format_transaction(transaction))
+    return 0
+
+
 @handle_errors
 @log_execution
 @measure_time
@@ -132,6 +173,10 @@ def run_command(args: argparse.Namespace) -> int:
     ensure_data_files(args.datadir)
     if args.command == "category":
         return run_category(args)
+    if args.command == "add":
+        return run_add(args)
+    if args.command == "list":
+        return run_list(args)
     raise AppError(f"'{args.command}' 명령은 아직 구현 전입니다.", "다음 단계에서 추가합니다.")
 
 
